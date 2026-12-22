@@ -1,0 +1,12 @@
+// Copyright (c) 2026 Hygon Information Technology Co., Ltd.
+// SPDX-License-Identifier: BSD-3-Clause
+
+#include "../../../common/core/config.h"
+
+namespace
+{
+constexpr int kSimpleLayout = PA_LAYOUT_BHSD;
+constexpr int kSimpleHeadSizeQK = 128;
+} // namespace
+
+#include "paged_attention_simple_instantiations_hdimv_64_128.h"

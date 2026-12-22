@@ -1020,6 +1020,69 @@ if not SKIP_CUDA_BUILD:
         "=== FlashAttention main extension archs: "
         f"{','.join(main_ext_archs)}; arch flags: {' '.join(main_ext_arch_flags_for_log) or '<none>'} ==="
     )
+    pa_base = "csrc/flash_attn_cutlass/src/paged_attention"
+    pa_sources = [
+        "csrc/flash_attn_cutlass/src/paged_attention.cu",
+        f"{pa_base}/interface.cu",
+        f"{pa_base}/backends/generic/generic_dispatch.cu",
+        f"{pa_base}/backends/fallback/fallback_dispatch.cu",
+        *[
+            f"{pa_base}/backends/fallback/inst/pa_simple_{layout}_hdim{hdim}_hdimv_{hv}.cu"
+            for layout in ("bhsd", "bshd", "custom")
+            for hdim in (64, 128, 192, 256)
+            for hv in ("64_128", "192_256")
+        ],
+        *[
+            f"{pa_base}/backends/generic/inst/pa_{layout}_hdim{hdim}_kvdtype_{dt}.cu"
+            for layout in ("custom", "bhsd", "bshd")
+            for hdim in (128, 256)
+            for dt in ("bf16", "e4m3", "e5m2", "fp16")
+        ],
+    ]
+    pa_compile_defs = []
+    pa_enabled_archs = []
+    if "gfx938" in main_ext_archs:
+        pa_enabled_archs.append("gfx938")
+        pa_compile_defs.append("-DPA_ENABLE_GFX938=1")
+        pa_sources.append(f"{pa_base}/backends/arch_gfx938/gfx938_dispatch.cu")
+        pa_sources.extend(
+            f"{pa_base}/backends/arch_gfx938/inst/pa_gfx938_{layout}_hdim{hdim}_e4m3.cu"
+            for layout in ("bhsd", "bshd")
+            for hdim in (128, 256)
+        )
+    else:
+        pa_compile_defs.append("-DPA_ENABLE_GFX938=0")
+
+    if "gfx936" in main_ext_archs:
+        pa_enabled_archs.append("gfx936")
+        pa_compile_defs.append("-DPA_ENABLE_GFX936=1")
+        pa_sources.append(f"{pa_base}/backends/arch_gfx936/gfx936_dispatch.cu")
+        pa_sources.extend(
+            f"{pa_base}/backends/arch_gfx936/inst/pa_gfx936_{layout}_hdim{hdim}_{dt}.cu"
+            for layout in ("bhsd", "bshd")
+            for hdim in (128, 256)
+            for dt in ("bf16", "fp16", "e5m2")
+        )
+    else:
+        pa_compile_defs.append("-DPA_ENABLE_GFX936=0")
+
+    if "gfx92a" in main_ext_archs:
+        pa_enabled_archs.append("gfx92a")
+        pa_compile_defs.append("-DPA_ENABLE_GFX92A=1")
+        pa_sources.append(f"{pa_base}/backends/arch_gfx92a/gfx92a_dispatch.cu")
+        pa_sources.extend(
+            f"{pa_base}/backends/arch_gfx92a/inst/pa_gfx92a_{layout}_hdim{hdim}_{dt}.cu"
+            for layout in ("bhsd", "bshd")
+            for hdim in (128, 256)
+            for dt in ("bf16", "fp16", "e5m2", "e4m3")
+        )
+    else:
+        pa_compile_defs.append("-DPA_ENABLE_GFX92A=0")
+
+    print(
+        f"=== PagedAttention arch backends: {','.join(pa_enabled_archs) or '<none>'}; "
+        f"total PA TUs: {len(pa_sources)} ==="
+    )
     aicc_flags = [
         "-mcode-object-version=5",
         "-mllvm=-disable-machine-sink",
@@ -1108,58 +1171,7 @@ if not SKIP_CUDA_BUILD:
                 "csrc/flash_attn_cutlass/flash_api.cpp",
                 "csrc/flash_attn_cutlass/flash_c_api.cpp",
                 "csrc/flash_attn_cutlass/src/f16fwd/flash_varlen_fwd_tiny_hdim64.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/paged_attention_interface.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/paged_attention_opt.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/paged_attention_simple.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_simple_bhsd_hdim64_hdimv_64_128.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_simple_bhsd_hdim64_hdimv_192_256.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_simple_bhsd_hdim128_hdimv_64_128.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_simple_bhsd_hdim128_hdimv_192_256.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_simple_bhsd_hdim192_hdimv_64_128.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_simple_bhsd_hdim192_hdimv_192_256.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_simple_bhsd_hdim256_hdimv_64_128.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_simple_bhsd_hdim256_hdimv_192_256.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_simple_bshd_hdim64_hdimv_64_128.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_simple_bshd_hdim64_hdimv_192_256.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_simple_bshd_hdim128_hdimv_64_128.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_simple_bshd_hdim128_hdimv_192_256.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_simple_bshd_hdim192_hdimv_64_128.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_simple_bshd_hdim192_hdimv_192_256.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_simple_bshd_hdim256_hdimv_64_128.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_simple_bshd_hdim256_hdimv_192_256.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_simple_custom_hdim64_hdimv_64_128.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_simple_custom_hdim64_hdimv_192_256.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_simple_custom_hdim128_hdimv_64_128.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_simple_custom_hdim128_hdimv_192_256.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_simple_custom_hdim192_hdimv_64_128.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_simple_custom_hdim192_hdimv_192_256.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_simple_custom_hdim256_hdimv_64_128.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_simple_custom_hdim256_hdimv_192_256.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_custom_hdim128_kvdtype_bf16.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_custom_hdim128_kvdtype_e4m3.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_custom_hdim128_kvdtype_e5m2.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_custom_hdim128_kvdtype_fp16.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_custom_hdim256_kvdtype_bf16.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_custom_hdim256_kvdtype_e4m3.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_custom_hdim256_kvdtype_e5m2.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_custom_hdim256_kvdtype_fp16.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_bhsd_hdim128_kvdtype_bf16.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_bhsd_hdim128_kvdtype_e4m3.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_bhsd_hdim128_kvdtype_e5m2.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_bhsd_hdim128_kvdtype_fp16.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_bhsd_hdim256_kvdtype_bf16.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_bhsd_hdim256_kvdtype_e4m3.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_bhsd_hdim256_kvdtype_e5m2.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_bhsd_hdim256_kvdtype_fp16.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_bshd_hdim128_kvdtype_bf16.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_bshd_hdim128_kvdtype_e4m3.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_bshd_hdim128_kvdtype_e5m2.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_bshd_hdim128_kvdtype_fp16.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_bshd_hdim256_kvdtype_bf16.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_bshd_hdim256_kvdtype_e4m3.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_bshd_hdim256_kvdtype_e5m2.cu",
-                "csrc/flash_attn_cutlass/src/paged_attention/pa_bshd_hdim256_kvdtype_fp16.cu",
+                *pa_sources,
                 "csrc/flash_attn_cutlass/src/pagedkv_to_contiguous.cu",
                 "csrc/flash_attn_cutlass/src/fused_memset_memcpy.cu",
                 "csrc/flash_attn_cutlass/src/sparse/sparse_gqa_attention.cu",
@@ -1290,7 +1302,7 @@ if not SKIP_CUDA_BUILD:
                 "csrc/flash_attn_cutlass/src/f16fwd/flash_sparse_util.cu"
             ],
             extra_compile_args={
-                "cxx": ["-O3", "-w", "-std=c++20","-DHCU_ASM",] + generator_flag + hg_compile_defs,
+                "cxx": ["-O3", "-w", "-std=c++20","-DHCU_ASM",] + generator_flag + hg_compile_defs + pa_compile_defs,
                 "nvcc": append_nvcc_threads(
                     [
                         "-O3",
@@ -1317,6 +1329,7 @@ if not SKIP_CUDA_BUILD:
                     ]
                     + generator_flag
                     + hg_compile_defs
+                    + pa_compile_defs
                     + main_ext_arch_flags
                     + aicc_flags
                     # + cc_flag
