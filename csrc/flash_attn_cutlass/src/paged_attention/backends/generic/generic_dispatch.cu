@@ -49,25 +49,14 @@ void dispatch_cache(Paged_attention_params &params, cudaStream_t stream)
     }
 }
 
-template <int HeadSizeQK, int Layout>
-void dispatch_value_dim(Paged_attention_params &params, cudaStream_t stream)
-{
-    switch (params.head_dim_v)
-    {
-    case 128: dispatch_cache<HeadSizeQK, 128, Layout>(params, stream); return;
-    case 256: dispatch_cache<HeadSizeQK, 256, Layout>(params, stream); return;
-    default: TORCH_CHECK(false, "Opt PA V head dimension must be 128 or 256");
-    }
-}
-
 template <int Layout>
 void dispatch_qk_dim(Paged_attention_params &params, cudaStream_t stream)
 {
     switch (params.head_dim_qk)
     {
-    case 128: dispatch_value_dim<128, Layout>(params, stream); return;
-    case 256: dispatch_value_dim<256, Layout>(params, stream); return;
-    default: TORCH_CHECK(false, "Opt PA QK head dimension must be 128 or 256");
+    case 128: dispatch_cache<128, 128, Layout>(params, stream); return;
+    case 256: dispatch_cache<256, 256, Layout>(params, stream); return;
+    default: TORCH_CHECK(false, "Opt PA head dimension must be 128 or 256");
     }
 }
 
@@ -75,6 +64,7 @@ void dispatch_qk_dim(Paged_attention_params &params, cudaStream_t stream)
 
 void run_paged_attention_generic(Paged_attention_params &params, cudaStream_t stream)
 {
+    TORCH_CHECK(params.head_dim_qk == params.head_dim_v, "Opt PA requires matching QK and V head dimensions");
     TORCH_CHECK(params.alibi_slopes_ptr == nullptr && params.s_aux_ptr == nullptr,
                 "run_paged_attention_generic does not support ALiBi or attention sinks");
     switch (params.layout)

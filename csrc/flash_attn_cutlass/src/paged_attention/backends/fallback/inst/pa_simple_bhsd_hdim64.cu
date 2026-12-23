@@ -5,8 +5,8 @@
 
 namespace
 {
-constexpr int kSimpleLayout = PA_LAYOUT_CUSTOM;
-constexpr int kSimpleHeadSizeQK = 192;
+constexpr int kSimpleLayout = PA_LAYOUT_BHSD;
+constexpr int kSimpleHeadSize = 64;
 } // namespace
 
-#include "paged_attention_simple_instantiations_hdimv_64_128.h"
+#include "paged_attention_simple_instantiations.h"

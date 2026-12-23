@@ -4,4 +4,3 @@
 #include "../launch.h"
 
 template void paged_attention_generic_launcher<_Float16, _Float16, _Float16, false, 128, 128, PA_LAYOUT_BHSD>(Paged_attention_params &, cudaStream_t);
-template void paged_attention_generic_launcher<_Float16, _Float16, _Float16, false, 128, 256, PA_LAYOUT_BHSD>(Paged_attention_params &, cudaStream_t);

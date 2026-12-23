@@ -77,8 +77,8 @@ void paged_attention_impl(torch::Tensor &out,
     const int64_t value_dim = value_cache.size(layout == PA_LAYOUT_CUSTOM ? 2 : 3);
     TORCH_CHECK(q_heads > 0 && kv_heads > 0 && q_heads % kv_heads == 0,
                 "PA query heads must be a positive multiple of KV heads");
-    TORCH_CHECK(valid_head_dim(dim) && valid_head_dim(value_dim),
-                "PA QK and V dimensions must each be 64, 128, 192 or 256");
+    TORCH_CHECK(valid_head_dim(dim) && value_dim == dim,
+                "PA QK and V head dimensions must match and be 64, 128, 192 or 256");
     TORCH_CHECK(key_cache.size(3) == dim && (page_size == 64 || page_size == 128),
                 "PA K must match the Q dimension and use 64-token or 128-token pages");
     TORCH_CHECK(value_cache.size(0) == key_cache.size(0) && value_cache.size(head_axis) == kv_heads &&

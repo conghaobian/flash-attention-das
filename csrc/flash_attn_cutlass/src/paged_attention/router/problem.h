@@ -101,7 +101,7 @@ inline bool arch_prefers_parallel_custom_combine(Arch a) { return a == Arch::Gfx
 inline bool can_use_opt_dims(const ProblemDesc &desc)
 {
     return (desc.head_dim_qk == 128 || desc.head_dim_qk == 256) &&
-           (desc.head_dim_v == 128 || desc.head_dim_v == 256) &&
+           desc.head_dim_v == desc.head_dim_qk &&
            desc.page_size == 64;
 }
 
