@@ -19,6 +19,7 @@ struct ArchLaunchContext
 {
     int num_cus;
     int64_t workspace_bytes;
+    int *used_partitions = nullptr;
 };
 } // namespace pa
 

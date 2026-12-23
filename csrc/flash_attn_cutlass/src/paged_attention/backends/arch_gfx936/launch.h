@@ -184,6 +184,8 @@ inline bool launch_direct(const Paged_attention_kernel_params &p,
                             combine_ctas_per_cu, combine_long_single_stream, false, false>(
                         out_ptr, out_tmp, seq_lens, balanced_seq_len_tile, num_heads, batch, stream);
                 }
+                if (ctx.used_partitions != nullptr)
+                    *ctx.used_partitions = balanced_seq_len_tile;
                 return true;
             }
         }
@@ -227,6 +229,8 @@ inline bool launch_direct(const Paged_attention_kernel_params &p,
                         combine_ctas_per_cu, false, false, false>(
                     out_ptr, out_tmp, seq_lens, balanced_seq_len_tile, num_heads, batch, stream);
             }
+            if (ctx.used_partitions != nullptr)
+                *ctx.used_partitions = balanced_seq_len_tile;
             return true;
         }
         return false;
@@ -327,6 +331,8 @@ inline bool launch_direct(const Paged_attention_kernel_params &p,
                 <<<combine_grid, dim3(256), 0, stream>>>(out_ptr, out_tmp, seq_lens,
                     grid_parts, one_wave_parts, num_heads, min_chunks);
         });
+        if (ctx.used_partitions != nullptr)
+            *ctx.used_partitions = grid_parts;
         return true;
     }
 }
@@ -477,6 +483,8 @@ inline bool launch_direct(const Paged_attention_kernel_params &p,
         } else {
             go(std::integral_constant<int, 1>{});
         }
+        if (ctx.used_partitions != nullptr)
+            *ctx.used_partitions = balanced_seq_len_tile;
         return true;
     }
 }
@@ -528,10 +536,14 @@ bool launch_entrypoint(Paged_attention_params &params, cudaStream_t stream)
 {
 #if !defined(__HIP_DEVICE_COMPILE__) || defined(__gfx936__)
     const Paged_attention_kernel_params p = to_arch_params(params);
-    const pa::ArchLaunchContext ctx{params.num_cus, params.workspace_bytes};
+    int used_parts = params.balanced_seq_len_tile;
+    const pa::ArchLaunchContext ctx{params.num_cus, params.workspace_bytes, &used_parts};
     // BSHD B16 does not depend on REUSE_KV_TIMES: try it once outside REUSEKV_SWITCH.
     if (try_launch_bshd_b16<scalar_t, cache_t, HEAD_SIZE, HEAD_SIZE, LAYOUT>(p, ctx, stream))
+    {
+        params.balanced_seq_len_tile = used_parts;
         return true;
+    }
 
     bool handled = false;
     REUSEKV_SWITCH(params.reuse_kv, [&] {
@@ -541,6 +553,8 @@ bool launch_entrypoint(Paged_attention_params &params, cudaStream_t stream)
                 p, ctx, stream);
         }
     });
+    if (handled)
+        params.balanced_seq_len_tile = used_parts;
     return handled;
 #else
     (void)params;

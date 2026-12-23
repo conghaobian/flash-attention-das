@@ -42,7 +42,7 @@ struct Paged_attention_params
     const float *k_scale;
     const float *v_scale;
     int num_cus;
-    bool use_gfx936;
+    bool prefer_parallel_combine;
 
     // Host dispatch metadata. num_heads includes MTP; strides count elements.
     int layout;

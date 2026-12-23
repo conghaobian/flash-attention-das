@@ -4,6 +4,7 @@
 #ifndef PAGED_ATTENTION_CORE_CONVERT_H
 #define PAGED_ATTENTION_CORE_CONVERT_H
 
+#include "arch_caps.h"
 #include "types.h"
 
 template <typename scalar_t>
@@ -52,7 +53,7 @@ static __forceinline__ __device__ scalar_t pa_decode_fp8_to_b16(uint8_t raw)
 {
     if constexpr (is_e4m3)
     {
-#if defined(__gfx92a__) || defined(__gfx938__)
+#if PA_ARCH_HAS_NATIVE_FP8
         const float value = __builtin_hcu_cvt_f32_fp8(raw, false, 0, 0);
 #else
         const int exponent = (raw >> 3) & 15;
@@ -109,7 +110,7 @@ __device__ __forceinline__ scalarx4_t decode_e5m2x4_b16(uint32_t raw)
 template <typename T>
 __device__ __forceinline__ float combine_parallel_to_float(T x)
 {
-#if defined(__gfx938__)
+#if PA_ARCH_NEEDS_F16_CVT_WORKAROUND
     if constexpr (std::is_same<T, _Float16>::value)
     {
         float f;

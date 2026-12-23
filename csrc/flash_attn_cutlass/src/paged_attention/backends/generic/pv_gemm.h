@@ -12,6 +12,7 @@
 // - Custom E5M2 fast path is injected via the CustomPvHook template policy
 //   (no #include "gfx936/...").
 
+#include "../../common/core/arch_caps.h"
 #include "../../common/core/config.h"
 #include "../../common/core/convert.h"
 #include "../../common/core/intrinsics.h"
@@ -915,7 +916,7 @@ __forceinline__ __device__ void pv_gemm(cache_t *smem_v,
 
     if constexpr (LAYOUT == PA_LAYOUT_CUSTOM)
     {
-#if defined(__gfx936__)
+#if PA_ARCH_HAS_CUSTOM_E5M2_FASTPATH
         if constexpr (CustomPvHook::enabled && is_kv_fp8 && !is_e4m3 && BLOCK_SIZE == 64 && Mloop > 1 &&
                       std::is_same<query_t, uint16_t>::value && PA_USE_FIXED_PAGE_PARTITIONS == 0)
         {
@@ -939,7 +940,7 @@ __forceinline__ __device__ void pv_gemm(cache_t *smem_v,
         }
         else
         {
-#if (defined(__gfx938__) || defined(__gfx92a__))
+#if PA_ARCH_HAS_NATIVE_FP8
             pv_gemm_custom_prefetch_v_mmac_b8<Mloop, HEAD_SIZE_V, BLOCK_SIZE, NUM_KV_TOKENS_PER_LOAD, STAGES, is_e4m3>(
                 reinterpret_cast<const uint8_t *>(v_ptr), s_reg, acc_o, block_idx, valid_seqlen_kv);
 #endif
@@ -949,7 +950,7 @@ __forceinline__ __device__ void pv_gemm(cache_t *smem_v,
     {
         if constexpr (!is_e4m3)
         {
-#if (defined(__gfx936__) || defined(__gfx938__))
+#if PA_ARCH_HAS_FP8_MLS_B16
             if constexpr (is_kv_fp8 && HEAD_SIZE_V % 128 == 0)
             {
                 pv_gemm_token_major_single_buffer_mmac_b16_mls<query_t,
@@ -984,7 +985,7 @@ __forceinline__ __device__ void pv_gemm(cache_t *smem_v,
         }
         else
         {
-#if (defined(__gfx938__) || defined(__gfx92a__))
+#if PA_ARCH_HAS_NATIVE_FP8
             pv_gemm_token_major_single_buffer_mmac_b8_mls<Mloop,
                                                           HEAD_SIZE_V,
                                                           BLOCK_SIZE,

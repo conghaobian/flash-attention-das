@@ -111,28 +111,8 @@ __device__ __forceinline__ int get_direct_num_partitions(int valid_num_block_pag
         return parts;
 }
 
-// Pure host-side workspace capacity check against the real buffer geometry
-// (kMaxTmpOffset for float stats, workspace_bytes for kOutTmpOffset + partials).
-__host__ inline bool workspace_fits_dims(int batch,
-                                         int num_heads,
-                                         int partitions,
-                                         int head_size_v,
-                                         int64_t workspace_bytes)
-{
-    if (partitions <= 1)
-        return true;
-    if (workspace_bytes <= 0)
-        return false;
-    const int64_t partial_slots = static_cast<int64_t>(batch) * num_heads * partitions;
-    if (partial_slots * static_cast<int64_t>(sizeof(float)) >
-        static_cast<int64_t>(pa::core::kMaxTmpOffset) * static_cast<int64_t>(sizeof(uint16_t)))
-        return false;
-    if (static_cast<int64_t>(pa::core::kOutTmpOffset) * static_cast<int64_t>(sizeof(uint16_t)) +
-            partial_slots * head_size_v * static_cast<int64_t>(sizeof(uint16_t)) >
-        workspace_bytes)
-        return false;
-    return true;
-}
+// Re-exported from pa::core::config.h (pure C++, zero Torch/HIP dependencies).
+using pa::core::workspace_fits_dims;
 
 // Unified host-side workspace capacity check for all arch backends
 // (gfx92a / gfx936 / gfx938). Does not artificially clamp by a precomputed

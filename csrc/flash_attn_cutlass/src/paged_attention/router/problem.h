@@ -8,7 +8,6 @@
 // Zero PyTorch / c10 / ATen dependencies.
 
 #include "../common/core/config.h"
-#include "../common/direct/policy.h"
 
 #include <cstdint>
 #include <string>
@@ -95,6 +94,10 @@ inline Arch parse_arch(const std::string &arch_prefix)
     return Arch::Unknown;
 }
 
+inline bool arch_supports_e4m3(Arch a) { return a == Arch::Gfx92a || a == Arch::Gfx938; }
+inline bool arch_supports_e5m2(Arch a) { return a == Arch::Gfx928 || a == Arch::Gfx936; }
+inline bool arch_prefers_parallel_custom_combine(Arch a) { return a == Arch::Gfx936; }
+
 inline bool can_use_opt_dims(const ProblemDesc &desc)
 {
     return (desc.head_dim_qk == 128 || desc.head_dim_qk == 256) &&
@@ -114,7 +117,7 @@ inline int clamp_partitions_to_workspace(int batch,
                                          int64_t workspace_bytes)
 {
     int p = partitions < 1 ? 1 : partitions;
-    while (p > 1 && !pa::direct::workspace_fits_dims(batch, num_heads, p, head_dim_v, workspace_bytes))
+    while (p > 1 && !pa::core::workspace_fits_dims(batch, num_heads, p, head_dim_v, workspace_bytes))
     {
         p = p > 2 ? p / 2 : 1;
     }

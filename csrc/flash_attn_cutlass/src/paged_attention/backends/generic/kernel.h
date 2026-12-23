@@ -6,6 +6,7 @@
 
 #include "../../common/core/config.h"
 #include "../../common/core/convert.h"
+#include "../../common/core/arch_caps.h"
 #include "../../common/core/features.h"
 #include "../../common/core/intrinsics.h"
 #include "../../common/core/params.h"
@@ -29,7 +30,7 @@ struct EpiloguePolicy
 {
     static constexpr bool is_gfx936_custom_e5m2()
     {
-#if defined(__gfx936__)
+#if PA_ARCH_HAS_CUSTOM_E5M2_FASTPATH
         return LAYOUT == PA_LAYOUT_CUSTOM && is_kv_fp8 && !is_e4m3 &&
                std::is_same<scalar_t, uint16_t>::value && PA_USE_FIXED_PAGE_PARTITIONS == 0;
 #else

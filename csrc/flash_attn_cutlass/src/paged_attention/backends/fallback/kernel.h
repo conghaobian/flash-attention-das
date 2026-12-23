@@ -4,6 +4,7 @@
 #ifndef PAGED_ATTENTION_SIMPLE_KERNEL_H
 #define PAGED_ATTENTION_SIMPLE_KERNEL_H
 
+#include "../../common/core/arch_caps.h"
 #include "../../common/core/features.h"
 #include "../../common/core/softmax.h"
 #include "gemm_b16.h"
@@ -55,7 +56,7 @@ __global__ __launch_bounds__(kThreads) void paged_attention_simple_kernel(Out *o
                                                                           bool sink_per_head)
 {
     extern __shared__ char shared_mem[];
-#if !defined(__gfx938__) && !defined(__gfx92a__)
+#if !PA_ARCH_HAS_NATIVE_FP8
     if constexpr (NativeFp8)
         return;
     else
@@ -365,7 +366,7 @@ __global__ __launch_bounds__(kThreads) void paged_attention_simple_kernel(Out *o
                 }
                 else
                 {
-#if defined(__gfx936__) || defined(__gfx938__)
+#if PA_ARCH_HAS_FP8_MLS_B16
                     if constexpr (is_kv_fp8 && ValueDim % 128 == 0)
                     {
                         pv_gemm_func_single_buffer_fp8_token_major<Layout,

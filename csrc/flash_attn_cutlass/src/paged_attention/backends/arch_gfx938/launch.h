@@ -202,6 +202,8 @@ inline bool launch_direct(const Paged_attention_kernel_params &p,
                         out_ptr, out_tmp, p.seq_lens, temp_parts, one_wave_parts,
                         num_heads, MIN_CHUNKS);
             }
+            if (ctx.used_partitions != nullptr)
+                *ctx.used_partitions = temp_parts;
             return true;
         }
         else
@@ -277,6 +279,8 @@ inline bool launch_direct(const Paged_attention_kernel_params &p,
             }
 
             // With MW > 1 a separate combine is still needed even when fused.
+            if (ctx.used_partitions != nullptr)
+                *ctx.used_partitions = parts;
             if ((!fuse || MW > 1) && parts > 1)
             {
                 if constexpr ((D == 128 || D == 256) && is_e4m3 && IS_BF16)
@@ -392,6 +396,8 @@ inline bool launch_direct(const Paged_attention_kernel_params &p,
                 p.q_stride, p.k_block_stride, p.v_block_stride,
                 grid_parts, one_wave_parts, MIN_CHUNKS, nullptr);
 
+        if (ctx.used_partitions != nullptr)
+            *ctx.used_partitions = grid_parts;
         if (grid_parts == 1) return true;
 
         const dim3 combine_grid(num_heads, batch);
@@ -459,7 +465,8 @@ bool launch_entrypoint(Paged_attention_params &params, cudaStream_t stream)
 {
 #if !defined(__HIP_DEVICE_COMPILE__) || defined(__gfx938__)
     const Paged_attention_kernel_params p = to_arch_params(params);
-    const pa::ArchLaunchContext ctx{params.num_cus, params.workspace_bytes};
+    int used_parts = params.balanced_seq_len_tile;
+    const pa::ArchLaunchContext ctx{params.num_cus, params.workspace_bytes, &used_parts};
     bool handled = false;
     REUSEKV_SWITCH(params.reuse_kv, [&] {
         if (!handled)
@@ -468,6 +475,8 @@ bool launch_entrypoint(Paged_attention_params &params, cudaStream_t stream)
                 p, ctx, stream);
         }
     });
+    if (handled)
+        params.balanced_seq_len_tile = used_parts;
     return handled;
 #else
     (void)params;

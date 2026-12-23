@@ -5,7 +5,7 @@
 #define PAGED_ATTENTION_RUNTIME_WORKSPACE_H
 
 // Host-only per-(device, stream) workspace and ticket-counter state management.
-// Definitions live in interface.cu (single TU) so static
+// Definitions live in common/workspace.cu (single TU) so static
 // caches remain unique across all compilation units and DSO visibility modes.
 
 #include "hip/hip_runtime.h"

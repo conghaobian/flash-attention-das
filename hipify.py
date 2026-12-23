@@ -15,6 +15,7 @@ CUDAExtension(
                 "csrc/flash_attn_cutlass/src/flash_varlen_fwd_tiny_hdim64.cu",
                 "csrc/flash_attn_cutlass/src/paged_attention.cu",
                 "csrc/flash_attn_cutlass/src/paged_attention/interface.cu",
+                "csrc/flash_attn_cutlass/src/paged_attention/common/workspace.cu",
                 "csrc/flash_attn_cutlass/src/paged_attention/backends/generic/generic_dispatch.cu",
                 "csrc/flash_attn_cutlass/src/paged_attention/backends/fallback/fallback_dispatch.cu",
                 "csrc/flash_attn_cutlass/src/paged_attention/backends/fallback/inst/pa_simple_bhsd_hdim64_hdimv_64_128.cu",

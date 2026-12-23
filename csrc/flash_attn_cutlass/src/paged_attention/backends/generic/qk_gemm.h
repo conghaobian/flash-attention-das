@@ -11,6 +11,7 @@
 // - Custom layout retains its true double-buffered b16 path (with gfx936 E5M2
 //   pre-decode permute optimization).
 
+#include "../../common/core/arch_caps.h"
 #include "../../common/core/config.h"
 #include "../../common/core/convert.h"
 #include "../../common/core/intrinsics.h"
@@ -463,7 +464,7 @@ __forceinline__ __device__ void qk_gemm_custom_prefetch_k_mmac_b16(const cache_t
                                                                    int block_idx,
                                                                    int valid_seqlen_kv)
 {
-#if defined(__gfx936__)
+#if PA_ARCH_HAS_CUSTOM_E5M2_FASTPATH
     constexpr bool reorder_packed = is_kv_fp8 && !is_e4m3 && BLOCK_SIZE == 64 && Mloop > 1 &&
                                     std::is_same<query_t, uint16_t>::value && PA_USE_FIXED_PAGE_PARTITIONS == 0;
 #else
@@ -737,7 +738,7 @@ __forceinline__ __device__ void qk_gemm(const cache_t *k_ptr,
     }
     else
     {
-#if (defined(__gfx938__) || defined(__gfx92a__))
+#if PA_ARCH_HAS_NATIVE_FP8
         if constexpr (HEAD_SIZE == 256)
         {
             qk_gemm_single_buffer_mmac_b8<Mloop, HEAD_SIZE, BLOCK_SIZE, NUM_KV_TOKENS_PER_LOAD, is_e4m3, Q_LDS_PAD, LAYOUT>(

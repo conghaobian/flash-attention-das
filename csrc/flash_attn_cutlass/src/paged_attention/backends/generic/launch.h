@@ -110,7 +110,7 @@ void paged_attention_generic_launcher(Paged_attention_params &params, cudaStream
             if constexpr (LAYOUT == PA_LAYOUT_CUSTOM && !is_e4m3 && std::is_same<cache_t, uint8_t>::value &&
                           !fixed_page_partitions)
             {
-                if (params.use_gfx936 && params.balanced_seq_len_tile <= 512)
+                if (params.prefer_parallel_combine && params.balanced_seq_len_tile <= 512)
                 {
                     const int smem = (2 * params.balanced_seq_len_tile + 4 * HEAD_SIZE_V + 4) * sizeof(float);
                     paged_attention_combine_parallel<scalar_t, HEAD_SIZE_V, BLOCK_SIZE>

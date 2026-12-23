@@ -4,6 +4,7 @@
 #ifndef PAGED_ATTENTION_CORE_INTRINSICS_H
 #define PAGED_ATTENTION_CORE_INTRINSICS_H
 
+#include "arch_caps.h"
 #include "types.h"
 
 // Global memory async loads (no wait)
@@ -78,8 +79,7 @@ builtin_amdgcn_mmac(const scalarx4_t &reg_a, const scalarx4_t &reg_b, float4_t &
 // Unified raw buffer load intrinsics (shared across gfx92a / gfx936 / gfx938).
 using buffer_rsrc_t = int __attribute__((ext_vector_type(4)));
 
-#if !defined(__HIP_DEVICE_COMPILE__) || \
-    defined(__gfx92a__) || defined(__gfx936__) || defined(__gfx938__)
+#if PA_ARCH_HAS_RAW_BUFFER_LOAD
 __device__ typename pa::core::dword_vec<4>::type
 raw_buffer_load_b128(buffer_rsrc_t rsrc, int voffset, int soffset, int aux) __asm("llvm.amdgcn.raw.buffer.load.v4i32");
 __device__ typename pa::core::dword_vec<3>::type
@@ -129,7 +129,7 @@ struct MatrixLoad64x32Swizzle
 {
     __device__ __forceinline__ static int lds_offset(int row, int column)
     {
-#if defined(__gfx92a__)
+#if PA_ARCH_MATRIX_LOAD_SWIZZLE_2KB
         const int lds_row = row ^ ((row >> 3) & 1);
         const int lds_column = column ^ (((row >> 1) & 3) << 4);
 #else
@@ -141,7 +141,7 @@ struct MatrixLoad64x32Swizzle
 
     static constexpr bool requires_2kb_alignment()
     {
-#if defined(__gfx92a__)
+#if PA_ARCH_MATRIX_LOAD_SWIZZLE_2KB
         return true;
 #else
         return false;

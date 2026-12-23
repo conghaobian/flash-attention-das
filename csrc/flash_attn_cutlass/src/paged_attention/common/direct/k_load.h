@@ -7,6 +7,7 @@
 // Layout-independent direct FP8 K-load and QK fragment helpers shared by BHSD
 // and BSHD on gfx936 (and reusable on other architectures).
 
+#include "../core/arch_caps.h"
 #include "../core/convert.h"
 #include "../core/intrinsics.h"
 #include "../core/types.h"
@@ -31,8 +32,7 @@ struct KSlotMap
     }
 };
 
-#if !defined(__HIP_DEVICE_COMPILE__) || \
-    defined(__gfx92a__) || defined(__gfx936__) || defined(__gfx938__)
+#if PA_ARCH_HAS_RAW_BUFFER_LOAD
 template <int HEAD_SIZE, int Mloop>
 __device__ __forceinline__ void load_k_fp8_chunk(buffer_rsrc_t k_page,
                                                  int lane_offset,

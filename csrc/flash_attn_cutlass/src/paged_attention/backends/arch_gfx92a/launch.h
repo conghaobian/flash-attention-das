@@ -56,6 +56,8 @@ inline bool launch_rowsplit(Paged_attention_kernel_params p,
     else
         rowsplit::kernel<C, KV_DTYPE, false><<<grid, 256, C::RING_BYTES, stream>>>(p, budget);
     launch_direct_combine<uint16_t, C::HEAD_SIZE, rowsplit::DedicatedPolicy<C>>(p, stream, budget);
+    if (ctx.used_partitions != nullptr)
+        *ctx.used_partitions = budget;
     return true;
 }
 
@@ -127,6 +129,8 @@ inline bool launch_direct(const Paged_attention_kernel_params &params,
                         paged_attention_long_kernel<D, KV_DTYPE, Policy, C, false>
                             <<<grid, 256, MIXED_SMEM, stream>>>(p, long_budget);
                     launch_direct_combine<scalar_t, DV, MixedPolicy>(p, stream, long_budget);
+                    if (ctx.used_partitions != nullptr)
+                        *ctx.used_partitions = p.balanced_seq_len_tile;
                     return true;
                 }
             }
@@ -157,6 +161,8 @@ inline bool launch_direct(const Paged_attention_kernel_params &params,
             paged_attention_direct_kernel<scalar_t, cache_t, D, DV, LAYOUT, KV_DTYPE, Policy, true>
                 <<<grid, 256, SMEM, stream>>>(p);
         launch_direct_combine<scalar_t, DV, Policy>(p, stream);
+        if (ctx.used_partitions != nullptr)
+            *ctx.used_partitions = p.balanced_seq_len_tile;
         return true;
     }
     return false;
@@ -179,7 +185,8 @@ bool launch_entrypoint(Paged_attention_params &params, cudaStream_t stream)
 {
 #if !defined(__HIP_DEVICE_COMPILE__) || defined(__gfx92a__)
     const Paged_attention_kernel_params p = to_arch_params(params);
-    const pa::ArchLaunchContext ctx{params.num_cus, params.workspace_bytes};
+    int used_parts = params.balanced_seq_len_tile;
+    const pa::ArchLaunchContext ctx{params.num_cus, params.workspace_bytes, &used_parts};
     bool handled = false;
     REUSEKV_SWITCH(params.reuse_kv, [&] {
         if (!handled)
@@ -188,6 +195,8 @@ bool launch_entrypoint(Paged_attention_params &params, cudaStream_t stream)
                 p, ctx, stream);
         }
     });
+    if (handled)
+        params.balanced_seq_len_tile = used_parts;
     return handled;
 #else
     (void)params;

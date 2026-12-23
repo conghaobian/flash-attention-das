@@ -4,10 +4,10 @@
 #ifndef PAGED_ATTENTION_ROUTER_ROUTER_H
 #define PAGED_ATTENTION_ROUTER_ROUTER_H
 
-// Single source of truth for PA backend routing (priority-ordered table).
-// Eliminates scattered routing decisions across interface.cu, opt.cu, and
-// arch_dispatch.h. Every backend is a peer and validated against the real
-// workspace capacity before launch.
+// Single source of truth for PA backend routing (priority-ordered function-pointer table).
+// Eliminates scattered routing decisions and enum-based if/else chains. Every backend
+// is a peer, validated against real workspace capacity, and populates LaunchPlan with
+// the actual partition count launched.
 
 #include "../common/core/partition.h"
 #include "../common/funcs_declare.h"
@@ -25,20 +25,18 @@ namespace pa
 namespace router
 {
 
-enum class BackendKind
-{
-    ArchGfx938,
-    ArchGfx936,
-    ArchGfx92a,
-    Generic,
-    Fallback
-};
+using LaunchFn = bool (*)(const ProblemDesc &desc,
+                          const DeviceInfo &dev,
+                          int base_partitions,
+                          Paged_attention_params &params,
+                          const std::function<void()> &prepare_fallback_query,
+                          cudaStream_t stream);
 
 struct BackendEntry
 {
     const char *name;
-    BackendKind kind;
     bool (*eligible)(const ProblemDesc &desc, const DeviceInfo &dev);
+    LaunchFn launch;
 };
 
 inline bool eligible_base_fast(const ProblemDesc &desc)
@@ -79,13 +77,62 @@ inline bool eligible_fallback(const ProblemDesc &, const DeviceInfo &)
     return true;
 }
 
+template <bool (*ArchFn)(Paged_attention_params &, cudaStream_t)>
+inline bool launch_arch(const ProblemDesc &,
+                        const DeviceInfo &,
+                        int base_partitions,
+                        Paged_attention_params &params,
+                        const std::function<void()> &,
+                        cudaStream_t stream)
+{
+    params.balanced_seq_len_tile = base_partitions;
+    return ArchFn(params, stream);
+}
+
+inline bool launch_generic(const ProblemDesc &desc,
+                           const DeviceInfo &,
+                           int base_partitions,
+                           Paged_attention_params &params,
+                           const std::function<void()> &,
+                           cudaStream_t stream)
+{
+    const int safe_parts = clamp_partitions_to_workspace(
+        desc.batch, desc.num_heads, base_partitions, desc.head_dim_v, params.workspace_bytes);
+    params.balanced_seq_len_tile = safe_parts;
+    run_paged_attention_generic(params, stream);
+    return true;
+}
+
+inline bool launch_fallback(const ProblemDesc &desc,
+                            const DeviceInfo &,
+                            int base_partitions,
+                            Paged_attention_params &params,
+                            const std::function<void()> &prepare_fallback_query,
+                            cudaStream_t stream)
+{
+    int parts = base_partitions;
+    if (desc.window_size_left >= 0)
+    {
+        const int64_t window_pages =
+            (static_cast<int64_t>(desc.window_size_left) + desc.mtp + 63 + 63) / 64;
+        const int64_t table_tiles = static_cast<int64_t>(desc.max_num_blocks_per_seq) * (desc.page_size / 64);
+        parts = get_valid_num_partitions(static_cast<int>(std::min(window_pages, table_tiles)), parts);
+    }
+    const int safe_parts = clamp_partitions_to_workspace(
+        desc.batch, desc.num_heads, parts, desc.head_dim_v, params.workspace_bytes);
+    params.balanced_seq_len_tile = safe_parts;
+    prepare_fallback_query();
+    run_paged_attention_simple(params, stream);
+    return true;
+}
+
 // Explicit priority table: first matching backend that accepts the problem wins.
 inline constexpr BackendEntry kBackends[] = {
-    {"arch_gfx938", BackendKind::ArchGfx938, eligible_gfx938},
-    {"arch_gfx936", BackendKind::ArchGfx936, eligible_gfx936},
-    {"arch_gfx92a", BackendKind::ArchGfx92a, eligible_gfx92a},
-    {"generic", BackendKind::Generic, eligible_generic},
-    {"fallback", BackendKind::Fallback, eligible_fallback},
+    {"arch_gfx938", eligible_gfx938, launch_arch<run_paged_attention_gfx938>},
+    {"arch_gfx936", eligible_gfx936, launch_arch<run_paged_attention_gfx936>},
+    {"arch_gfx92a", eligible_gfx92a, launch_arch<run_paged_attention_gfx92a>},
+    {"generic", eligible_generic, launch_generic},
+    {"fallback", eligible_fallback, launch_fallback},
 };
 
 inline int compute_base_partitions(const ProblemDesc &desc, const DeviceInfo &dev)
@@ -96,11 +143,11 @@ inline int compute_base_partitions(const ProblemDesc &desc, const DeviceInfo &de
     return static_cast<int>(std::max<int64_t>(1, div));
 }
 
-inline void log_dispatch(const ProblemDesc &desc, const char *backend, int partitions, int64_t workspace_bytes)
+inline void log_dispatch(const ProblemDesc &desc, const LaunchPlan &plan)
 {
     std::printf("PA_ROUTER backend=%s layout=%d qk=%d v=%d page=%d b=%d mtp=%d hq=%d hkv=%d causal=%d "
                 "win=[%d,%d] parts=%d ws=%lld\n",
-                backend,
+                plan.backend,
                 static_cast<int>(desc.layout),
                 desc.head_dim_qk,
                 desc.head_dim_v,
@@ -112,76 +159,29 @@ inline void log_dispatch(const ProblemDesc &desc, const char *backend, int parti
                 static_cast<int>(desc.is_causal),
                 desc.window_size_left,
                 desc.effective_window_right,
-                partitions,
-                static_cast<long long>(workspace_bytes));
+                plan.partitions,
+                static_cast<long long>(plan.workspace_bytes));
 }
 
-inline void dispatch(const ProblemDesc &desc,
-                     const DeviceInfo &dev,
-                     Paged_attention_params &params,
-                     const std::function<void()> &prepare_fallback_query,
-                     cudaStream_t stream)
+inline LaunchPlan dispatch(const ProblemDesc &desc,
+                           const DeviceInfo &dev,
+                           Paged_attention_params &params,
+                           const std::function<void()> &prepare_fallback_query,
+                           cudaStream_t stream)
 {
     const int base_partitions = compute_base_partitions(desc, dev);
     for (const auto &entry : kBackends)
     {
         if (!entry.eligible(desc, dev))
             continue;
-
-        if (entry.kind == BackendKind::ArchGfx938 ||
-            entry.kind == BackendKind::ArchGfx936 ||
-            entry.kind == BackendKind::ArchGfx92a)
-        {
-            params.balanced_seq_len_tile = base_partitions;
-            bool handled = false;
-            if (entry.kind == BackendKind::ArchGfx938)
-                handled = run_paged_attention_gfx938(params, stream);
-            else if (entry.kind == BackendKind::ArchGfx936)
-                handled = run_paged_attention_gfx936(params, stream);
-            else
-                handled = run_paged_attention_gfx92a(params, stream);
-            if (handled)
-            {
-                if (desc.print_param)
-                    log_dispatch(desc, entry.name, params.balanced_seq_len_tile, params.workspace_bytes);
-                C10_CUDA_KERNEL_LAUNCH_CHECK();
-                return;
-            }
+        if (!entry.launch(desc, dev, base_partitions, params, prepare_fallback_query, stream))
             continue;
-        }
 
-        if (entry.kind == BackendKind::Generic)
-        {
-            const int safe_parts = clamp_partitions_to_workspace(
-                desc.batch, desc.num_heads, base_partitions, desc.head_dim_v, params.workspace_bytes);
-            params.balanced_seq_len_tile = safe_parts;
-            if (desc.print_param)
-                log_dispatch(desc, entry.name, safe_parts, params.workspace_bytes);
-            run_paged_attention_generic(params, stream);
-            C10_CUDA_KERNEL_LAUNCH_CHECK();
-            return;
-        }
-
-        if (entry.kind == BackendKind::Fallback)
-        {
-            int parts = base_partitions;
-            if (desc.window_size_left >= 0)
-            {
-                const int64_t window_pages =
-                    (static_cast<int64_t>(desc.window_size_left) + desc.mtp + 63 + 63) / 64;
-                const int64_t table_tiles = static_cast<int64_t>(desc.max_num_blocks_per_seq) * (desc.page_size / 64);
-                parts = get_valid_num_partitions(static_cast<int>(std::min(window_pages, table_tiles)), parts);
-            }
-            const int safe_parts = clamp_partitions_to_workspace(
-                desc.batch, desc.num_heads, parts, desc.head_dim_v, params.workspace_bytes);
-            params.balanced_seq_len_tile = safe_parts;
-            prepare_fallback_query();
-            if (desc.print_param)
-                log_dispatch(desc, entry.name, safe_parts, params.workspace_bytes);
-            run_paged_attention_simple(params, stream);
-            C10_CUDA_KERNEL_LAUNCH_CHECK();
-            return;
-        }
+        const LaunchPlan plan{entry.name, params.balanced_seq_len_tile, params.workspace_bytes};
+        if (desc.print_param)
+            log_dispatch(desc, plan);
+        C10_CUDA_KERNEL_LAUNCH_CHECK();
+        return plan;
     }
     TORCH_CHECK(false, "No PA backend supports this configuration");
 }
